@@ -1,0 +1,333 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Bike Guard</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0e1726">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+  :root{
+    --navy:#0e1726; --navy-2:#17233a; --paper:#f4f6f9; --card:#ffffff;
+    --ink:#0e1726; --muted:#66748a; --line:#e2e7ee;
+    --signal:#ff5a1f; --alarm:#e5262b; --safe:#12a174; --amber:#f5a524;
+    --num:"Barlow Condensed","Arial Narrow",Arial,sans-serif;
+    --ui:"Manrope",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{font-family:var(--ui);background:var(--paper);color:var(--ink);display:flex;flex-direction:column;
+       height:100dvh;padding-top:env(safe-area-inset-top);-webkit-font-smoothing:antialiased}
+  button{font-family:inherit;cursor:pointer}
+  :focus-visible{outline:3px solid var(--signal);outline-offset:2px}
+
+  /* Header */
+  header{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;background:var(--navy);color:#fff}
+  .brand{display:flex;align-items:center;gap:10px}
+  .logo{width:34px;height:34px;border-radius:10px;background:var(--signal);display:grid;place-items:center}
+  .logo svg{width:20px;height:20px}
+  header h1{font-family:var(--num);font-size:26px;font-weight:700;letter-spacing:.4px;line-height:1}
+  #status{display:flex;align-items:center;gap:7px;font-size:12.5px;font-weight:600;padding:6px 11px;border-radius:999px;background:var(--navy-2);color:#cfd8e6}
+  #dot{width:8px;height:8px;border-radius:50%;background:#7b8799}
+  #dot.on{background:#35d49f;box-shadow:0 0 0 3px rgba(53,212,159,.2)}
+  #dot.off{background:#ff6b6b;box-shadow:0 0 0 3px rgba(255,107,107,.2)}
+
+  /* Alert banner */
+  #alert{display:none;background:var(--alarm);color:#fff;padding:12px 16px;font-weight:700;font-size:15px}
+  #alert.show{display:flex;justify-content:space-between;align-items:center;gap:10px}
+  #alert .ic{display:flex;align-items:center;gap:10px}
+  #alert .ic svg{width:22px;height:22px;flex:none}
+  #alert button{background:#fff;color:var(--alarm);border:0;border-radius:10px;padding:9px 14px;font-weight:800;font-size:13.5px}
+
+  main{flex:1;min-height:0;position:relative}
+  section{position:absolute;inset:0;display:none;overflow-y:auto}
+  section.active{display:block}
+  #map{height:100%;width:100%;background:#dfe5ec}
+
+  /* Live sheet */
+  .panel{position:absolute;left:12px;right:12px;bottom:12px;z-index:500;background:var(--card);border-radius:22px;
+         padding:16px;box-shadow:0 10px 34px rgba(14,23,38,.22);display:grid;grid-template-columns:auto 1fr;gap:6px 16px;align-items:center}
+  .gauge{position:relative;width:132px;height:80px}
+  .gauge svg{width:100%;height:100%;display:block}
+  .gauge .trk{fill:none;stroke:#e6ebf2;stroke-width:9;stroke-linecap:round}
+  .gauge .val{fill:none;stroke:var(--signal);stroke-width:9;stroke-linecap:round;stroke-dasharray:100;stroke-dashoffset:100;transition:stroke-dashoffset .6s ease}
+  .speed{position:absolute;left:0;right:0;bottom:0;text-align:center;font-family:var(--num);font-size:46px;font-weight:700;line-height:1}
+  .unit{position:absolute;left:0;right:0;bottom:-16px;text-align:center;font-size:11.5px;font-weight:700;color:var(--muted)}
+  .meta{font-size:13px;color:var(--muted);line-height:1.55;min-width:0;word-break:break-word}
+  .meta b{color:var(--ink);font-weight:700}
+  .meta .k{display:block;font-size:12px}
+  .recenter{grid-column:1/-1;margin-top:18px;background:var(--navy);color:#fff;border:0;border-radius:14px;padding:13px 14px;font-weight:700;font-size:15px;
+            display:flex;align-items:center;justify-content:center;gap:8px}
+  .recenter svg{width:18px;height:18px}
+
+  /* Map markers */
+  .bike-pin{position:relative;width:26px;height:26px}
+  .bike-pin i{position:absolute;inset:0;border-radius:50%;background:var(--signal);opacity:.35;animation:ring 2s ease-out infinite}
+  .bike-pin b{position:absolute;inset:5px;border-radius:50%;background:var(--signal);border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.35)}
+  .acc-pin{position:relative;width:34px;height:34px}
+  .acc-pin i{position:absolute;inset:0;border-radius:50%;background:var(--alarm);opacity:.35;animation:ring 1.4s ease-out infinite}
+  .acc-pin b{position:absolute;inset:6px;border-radius:50%;background:var(--alarm);border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.4)}
+  @keyframes ring{0%{transform:scale(.6);opacity:.5}100%{transform:scale(1.7);opacity:0}}
+
+  /* Accident tab */
+  .info{padding:16px;display:grid;gap:12px;max-width:560px;margin:0 auto}
+  .card{background:var(--card);border-radius:18px;padding:16px;border:1px solid var(--line)}
+  .card h2{font-size:13px;color:var(--muted);font-weight:700;margin-bottom:6px}
+  .big{font-family:var(--num);font-size:48px;font-weight:700;line-height:1}
+  .big small{font-size:18px;color:var(--muted);margin-left:5px;font-family:var(--ui);font-weight:700}
+  .row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .hero{border-radius:22px;padding:20px;color:#fff;background:var(--alarm);display:grid;gap:6px}
+  .hero.ok{background:var(--navy)}
+  .hero .tag{display:flex;align-items:center;gap:10px;font-weight:800;font-size:20px}
+  .hero .tag svg{width:28px;height:28px;flex:none}
+  .hero p{opacity:.88;font-size:14px;line-height:1.5}
+  .hero .when{font-family:var(--num);font-size:30px;font-weight:700;line-height:1.1;margin-top:4px}
+  .sev{display:inline-block;padding:5px 12px;border-radius:999px;font-weight:800;font-size:13px;color:#fff;margin-top:10px}
+  .sev.low{background:var(--safe)} .sev.mid{background:var(--amber);color:var(--ink)} .sev.high{background:var(--alarm)}
+  .coord{font-weight:700;font-size:16px;margin-bottom:4px}
+  a.btn,button.btn{display:block;width:100%;text-align:center;background:var(--navy);color:#fff;text-decoration:none;border:0;border-radius:14px;padding:14px;font-weight:700;font-size:15px;margin-top:10px}
+  a.btn.alt{background:#eef1f6;color:var(--ink)}
+  button.btn.safe{background:var(--safe)}
+  .okmark{width:56px;height:56px;border-radius:50%;background:rgba(53,212,159,.18);display:grid;place-items:center}
+  .okmark svg{width:30px;height:30px}
+
+  /* Tab bar */
+  nav{display:grid;grid-template-columns:1fr 1fr;background:#fff;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+  nav button{padding:10px 0 9px;border:0;background:none;font-size:12.5px;font-weight:700;color:var(--muted);display:flex;flex-direction:column;align-items:center;gap:3px;position:relative}
+  nav button svg{width:23px;height:23px}
+  nav button.active{color:var(--ink)}
+  nav button.active::before{content:"";position:absolute;top:0;left:30%;right:30%;height:3px;border-radius:0 0 3px 3px;background:var(--signal)}
+  nav button.has-alert::after{content:"";position:absolute;top:8px;left:calc(50% + 10px);width:10px;height:10px;border-radius:50%;background:var(--alarm);border:2px solid #fff}
+
+  details{padding:4px 16px 24px;max-width:560px;margin:0 auto}
+  summary{color:var(--muted);font-size:13px;padding:10px 0;font-weight:600}
+  .test{display:grid;gap:8px}
+  .test button{padding:12px;border-radius:12px;border:1px solid var(--line);background:#fff;font-weight:700;font-size:14px;color:var(--ink)}
+
+  .leaflet-control-attribution{font-size:10px}
+  .leaflet-top.leaflet-left{top:6px}
+
+  @media (prefers-reduced-motion:no-preference){ #alert.show{animation:pulse 1s ease-in-out 3} }
+  @media (prefers-reduced-motion:reduce){ .bike-pin i,.acc-pin i{animation:none} .gauge .val{transition:none} }
+  @keyframes pulse{50%{background:#b81c20}}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <div class="logo" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg>
+    </div>
+    <h1>Bike Guard</h1>
+  </div>
+  <div id="status"><span id="dot"></span><span id="statusText">Connecting…</span></div>
+</header>
+
+<div id="alert" role="alert">
+  <span class="ic">
+    <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9L2.4 18a2 2 0 001.7 3h15.8a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg>
+    <span id="alertText">Accident detected</span>
+  </span>
+  <button onclick="showTab('acc')">View details</button>
+</div>
+
+<main>
+  <section id="tab-live" class="active">
+    <div id="map"></div>
+    <div class="panel">
+      <div class="gauge" aria-label="Current speed">
+        <svg viewBox="0 0 120 70" aria-hidden="true">
+          <path class="trk" d="M10 62 A50 50 0 0 1 110 62" pathLength="100"/>
+          <path class="val" id="gaugeVal" d="M10 62 A50 50 0 0 1 110 62" pathLength="100"/>
+        </svg>
+        <div class="speed" id="speed">--</div>
+        <div class="unit">km/h</div>
+      </div>
+      <div class="meta">
+        <span class="k">Last update</span><b id="liveTime">waiting for bike…</b>
+        <span class="k" style="margin-top:6px">Position</span><span id="coords">No location yet</span>
+      </div>
+      <button class="recenter" onclick="recenter()">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>
+        Find bike
+      </button>
+    </div>
+  </section>
+
+  <section id="tab-acc">
+    <div class="info" id="accContent"></div>
+    <details>
+      <summary>Test tools (for demo without the ESP32)</summary>
+      <div class="test">
+        <button onclick="testLive()">Send test live location</button>
+        <button onclick="testAcc()">Send test accident</button>
+        <button onclick="clearAcc()">Clear accident</button>
+      </div>
+    </details>
+  </section>
+</main>
+
+<nav>
+  <button id="navLive" class="active" onclick="showTab('live')">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s7-6.2 7-11.5A7 7 0 005 9.5C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>
+    Live location
+  </button>
+  <button id="navAcc" onclick="showTab('acc')">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9L2.4 18a2 2 0 001.7 3h15.8a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg>
+    Accident info
+  </button>
+</nav>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+// ====== SETTINGS: change only if your database address changes ======
+const DB = "https://bike-acciedent-alert-system-default-rtdb.firebaseio.com";
+const BUCKET = "bike";           // ESP32 must write to /bike/live and /bike/accident
+const POLL_MS = 4000;            // how often the app checks Firebase
+// ====================================================================
+
+const $ = id => document.getElementById(id);
+let map, bikeMarker, accMarker, firstLoad = true, lastAccKey = null, audioCtx = null, hasLocation = false;
+
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const bikeIcon = L.divIcon({className:'', html:'<div class="bike-pin"><i></i><b></b></div>', iconSize:[26,26], iconAnchor:[13,13]});
+const accIcon  = L.divIcon({className:'', html:'<div class="acc-pin"><i></i><b></b></div>', iconSize:[34,34], iconAnchor:[17,17]});
+
+function initMap(){
+  map = L.map('map', {zoomControl:false}).setView([25.396, 68.357], 13);
+  L.control.zoom({position:'topright'}).addTo(map);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19, attribution:'© OpenStreetMap'}).addTo(map);
+}
+initMap();
+
+function showTab(t){
+  $('tab-live').classList.toggle('active', t==='live');
+  $('tab-acc').classList.toggle('active', t==='acc');
+  $('navLive').classList.toggle('active', t==='live');
+  $('navAcc').classList.toggle('active', t==='acc');
+  if(t==='live') setTimeout(()=>map.invalidateSize(), 50);
+  if(!audioCtx){ try{ audioCtx = new (window.AudioContext||window.webkitAudioContext)(); }catch(e){} }
+}
+document.addEventListener('click', ()=>{ if(!audioCtx){ try{ audioCtx = new (window.AudioContext||window.webkitAudioContext)(); }catch(e){} } }, {once:true});
+
+function setStatus(ok){
+  $('dot').className = ok ? 'on' : 'off';
+  $('statusText').textContent = ok ? 'Connected' : 'No internet';
+}
+
+function recenter(){
+  if(bikeMarker) map.setView(bikeMarker.getLatLng(), 16);
+}
+
+function renderLive(d){
+  if(!d || d.lat==null || d.lng==null){ return; }
+  const ll = [Number(d.lat), Number(d.lng)];
+  if(!bikeMarker){
+    bikeMarker = L.marker(ll, {icon:bikeIcon, keyboard:false}).addTo(map);
+  } else { bikeMarker.setLatLng(ll); }
+  if(!hasLocation){ map.setView(ll, 16); hasLocation = true; }
+  const sp = d.speed!=null ? Math.round(Number(d.speed)) : null;
+  $('speed').textContent = sp!=null ? sp : '--';
+  $('gaugeVal').style.strokeDashoffset = 100 - Math.min(Math.max(sp||0,0),120)/120*100;
+  $('liveTime').textContent = d.time || 'just now';
+  $('coords').textContent = ll[0].toFixed(5) + ', ' + ll[1].toFixed(5);
+}
+
+function severity(g){
+  g = Number(g);
+  if(g >= 8) return ['Severe impact','high'];
+  if(g >= 4) return ['Medium impact','mid'];
+  return ['Light impact','low'];
+}
+
+const ICON_ALERT = '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9L2.4 18a2 2 0 001.7 3h15.8a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg>';
+const ICON_OK = '<svg viewBox="0 0 24 24" fill="none" stroke="#35d49f" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.2 4.2L19 7"/></svg>';
+
+function renderAcc(a){
+  const box = $('accContent');
+  if(!a || !a.happened){
+    box.innerHTML =
+      '<div class="hero ok"><div class="okmark">' + ICON_OK + '</div>' +
+      '<div class="tag" style="margin-top:8px">No accident recorded</div>' +
+      '<p>Your bike is safe. If a crash is detected, the alert and its location will show up here.</p></div>';
+    $('alert').classList.remove('show');
+    $('navAcc').classList.remove('has-alert');
+    if(accMarker){ map.removeLayer(accMarker); accMarker = null; }
+    lastAccKey = null; return;
+  }
+  const g = a.gForce!=null ? Number(a.gForce) : null;
+  const sev = g!=null ? severity(g) : null;
+  const gm = (a.lat!=null && a.lng!=null) ? 'https://www.google.com/maps?q=' + a.lat + ',' + a.lng : null;
+  box.innerHTML =
+    '<div class="hero"><div class="tag">' + ICON_ALERT + 'Accident detected</div>' +
+      '<div class="when">' + esc(a.time||'Time unknown') + '</div>' +
+      (sev ? '<div><span class="sev ' + sev[1] + '">' + sev[0] + '</span></div>' : '') + '</div>' +
+    '<div class="row">' +
+      '<div class="card"><h2>Speed before crash</h2><div class="big">' + (a.speedBefore!=null?Math.round(a.speedBefore):'--') + '<small>km/h</small></div></div>' +
+      '<div class="card"><h2>Impact force</h2><div class="big">' + (g!=null?g.toFixed(1):'--') + '<small>g</small></div></div>' +
+    '</div>' +
+    '<div class="card"><h2>Accident location</h2><div class="coord">' + (a.lat!=null ? Number(a.lat).toFixed(5)+', '+Number(a.lng).toFixed(5) : 'Unknown') + '</div>' +
+      (gm ? '<a class="btn" href="' + gm + '" target="_blank" rel="noopener">Open in Google Maps</a>' : '') +
+      '<a class="btn alt" href="#" onclick="showTab(\'live\');focusAcc();return false;">Show on map</a></div>' +
+    '<button class="btn safe" onclick="clearAcc()">Mark as safe (clear alert)</button>';
+
+  $('alertText').textContent = 'Accident detected' + (sev ? ' · ' + sev[0] : '');
+  $('alert').classList.add('show');
+  $('navAcc').classList.add('has-alert');
+
+  if(a.lat!=null && a.lng!=null){
+    const ll = [Number(a.lat), Number(a.lng)];
+    if(!accMarker){ accMarker = L.marker(ll, {icon:accIcon, keyboard:false, zIndexOffset:1000}).addTo(map); }
+    else accMarker.setLatLng(ll);
+  }
+
+  const key = (a.time||'') + '|' + a.lat + '|' + a.lng;
+  if(!firstLoad && key !== lastAccKey){ beep(); if(navigator.vibrate) navigator.vibrate([300,150,300,150,300]); }
+  lastAccKey = key;
+}
+
+function focusAcc(){ if(accMarker) map.setView(accMarker.getLatLng(), 17); }
+
+function beep(){
+  if(!audioCtx) return;
+  for(let i=0;i<3;i++){
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.type='square'; o.frequency.value=880; o.connect(g); g.connect(audioCtx.destination);
+    const t = audioCtx.currentTime + i*0.35;
+    g.gain.setValueAtTime(0.15, t); g.gain.setValueAtTime(0, t+0.2);
+    o.start(t); o.stop(t+0.22);
+  }
+}
+
+async function poll(){
+  try{
+    const [live, acc] = await Promise.all([
+      fetch(DB + '/' + BUCKET + '/live.json').then(r=>r.json()),
+      fetch(DB + '/' + BUCKET + '/accident.json').then(r=>r.json())
+    ]);
+    setStatus(true);
+    renderLive(live);
+    renderAcc(acc);
+    firstLoad = false;
+  }catch(e){ setStatus(false); }
+}
+
+function put(path, data){
+  return fetch(DB + '/' + BUCKET + '/' + path + '.json', {method:'PUT', body: JSON.stringify(data)}).then(poll);
+}
+function clearAcc(){ put('accident', {happened:false}); }
+function testLive(){ put('live', {lat:25.3960 + Math.random()*0.003, lng:68.3578 + Math.random()*0.003, speed:Math.round(30+Math.random()*40), time:new Date().toLocaleString()}); }
+function testAcc(){ put('accident', {happened:true, time:new Date().toLocaleString(), lat:25.3972, lng:68.3591, speedBefore:62, gForce:7.4}); }
+
+showTab('live');
+poll();
+setInterval(poll, POLL_MS);
+</script>
+</body>
+</html>
