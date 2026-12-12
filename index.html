@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Bike Guard</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1b2d">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+  :root{
+    --bg:#eef2f5; --ink:#0f1b2d; --muted:#5b6b7f; --card:#ffffff;
+    --amber:#f2a900; --red:#d62828; --green:#1f9d55; --line:#d7dee6;
+    --num:"Barlow Condensed","Arial Narrow",Arial,sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);
+       display:flex;flex-direction:column;padding-top:env(safe-area-inset-top)}
+  header{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;background:var(--ink);color:#fff}
+  header h1{font-family:var(--num);font-size:24px;letter-spacing:.5px;font-weight:700}
+  #status{font-size:13px;display:flex;align-items:center;gap:6px}
+  #dot{width:10px;height:10px;border-radius:50%;background:#888}
+  #dot.on{background:var(--green)} #dot.off{background:var(--red)}
+  #alert{display:none;background:var(--red);color:#fff;padding:12px 16px;font-weight:600}
+  #alert.show{display:flex;justify-content:space-between;align-items:center;gap:10px}
+  #alert button{background:#fff;color:var(--red);border:0;border-radius:8px;padding:8px 12px;font-weight:700}
+  main{flex:1;min-height:0;position:relative}
+  section{position:absolute;inset:0;display:none;overflow-y:auto}
+  section.active{display:block}
+  #map{height:100%;width:100%}
+  .panel{position:absolute;left:12px;right:12px;bottom:12px;z-index:500;background:var(--card);border-radius:14px;
+         padding:14px 16px;box-shadow:0 4px 18px rgba(15,27,45,.18);display:flex;align-items:center;gap:16px}
+  .speed{font-family:var(--num);font-size:64px;line-height:.9;font-weight:700}
+  .speed small{font-size:20px;color:var(--muted);margin-left:4px}
+  .meta{font-size:13px;color:var(--muted);line-height:1.5;min-width:0;word-break:break-word}
+  .meta b{color:var(--ink)}
+  .recenter{margin-left:auto;background:var(--ink);color:#fff;border:0;border-radius:10px;padding:10px 12px;font-weight:600}
+  .info{padding:16px;display:grid;gap:12px}
+  .card{background:var(--card);border-radius:14px;padding:16px;border:1px solid var(--line)}
+  .card h2{font-size:14px;color:var(--muted);font-weight:600;margin-bottom:6px}
+  .big{font-family:var(--num);font-size:44px;font-weight:700;line-height:1}
+  .big small{font-size:18px;color:var(--muted);margin-left:4px}
+  .row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .none{text-align:center;padding:40px 16px;color:var(--muted)}
+  .sev{display:inline-block;padding:4px 10px;border-radius:999px;font-weight:700;font-size:14px;color:#fff;margin-top:8px}
+  .sev.low{background:var(--green)} .sev.mid{background:var(--amber);color:var(--ink)} .sev.high{background:var(--red)}
+  a.btn{display:block;text-align:center;background:var(--ink);color:#fff;text-decoration:none;border-radius:10px;padding:12px;font-weight:600;margin-top:10px}
+  nav{display:grid;grid-template-columns:1fr 1fr;background:#fff;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+  nav button{padding:14px;border:0;background:none;font-size:15px;font-weight:600;color:var(--muted);border-top:3px solid transparent}
+  nav button.active{color:var(--ink);border-top-color:var(--amber)}
+  details{margin-top:4px} summary{color:var(--muted);font-size:13px;padding:8px 0}
+  .test{display:grid;gap:8px}
+  .test button{padding:10px;border-radius:10px;border:1px solid var(--line);background:#fff;font-weight:600}
+  @media (prefers-reduced-motion:no-preference){ #alert.show{animation:pulse 1s ease-in-out 3} }
+  @keyframes pulse{50%{background:#a31d1d}}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Bike Guard</h1>
+  <div id="status"><span id="dot"></span><span id="statusText">Connecting…</span></div>
+</header>
+
+<div id="alert">
+  <span id="alertText">Accident detected</span>
+  <button onclick="showTab('acc')">View details</button>
+</div>
+
+<main>
+  <section id="tab-live" class="active">
+    <div id="map"></div>
+    <div class="panel">
+      <div class="speed"><span id="speed">--</span><small>km/h</small></div>
+      <div class="meta">
+        <div>Last update: <b id="liveTime">waiting for bike…</b></div>
+        <div id="coords">No location yet</div>
+      </div>
+      <button class="recenter" onclick="recenter()">Find bike</button>
+    </div>
+  </section>
+
+  <section id="tab-acc">
+    <div class="info" id="accContent"></div>
+  </section>
+</main>
+
+<nav>
+  <button id="navLive" class="active" onclick="showTab('live')">Live Location</button>
+  <button id="navAcc" onclick="showTab('acc')">Accident Info</button>
+</nav>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+// ====== SETTINGS: change only if your database address changes ======
+const DB = "https://bike-acciedent-alert-system-default-rtdb.firebaseio.com";
+const BUCKET = "bike";           // ESP32 must write to /bike/live and /bike/accident
+const POLL_MS = 4000;            // how often the app checks Firebase
+// ====================================================================
+
+const $ = id => document.getElementById(id);
+let map, bikeMarker, accMarker, firstLoad = true, lastAccKey = null, audioCtx = null, hasLocation = false;
+
+function initMap(){
+  map = L.map('map').setView([25.396, 68.357], 13);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19, attribution:'© OpenStreetMap'}).addTo(map);
+}
+initMap();
+
+function showTab(t){
+  $('tab-live').classList.toggle('active', t==='live');
+  $('tab-acc').classList.toggle('active', t==='acc');
+  $('navLive').classList.toggle('active', t==='live');
+  $('navAcc').classList.toggle('active', t==='acc');
+  if(t==='live') setTimeout(()=>map.invalidateSize(), 50);
+  if(!audioCtx){ try{ audioCtx = new (window.AudioContext||window.webkitAudioContext)(); }catch(e){} }
+}
+document.addEventListener('click', ()=>{ if(!audioCtx){ try{ audioCtx = new (window.AudioContext||window.webkitAudioContext)(); }catch(e){} } }, {once:true});
+
+function setStatus(ok){
+  $('dot').className = ok ? 'on' : 'off';
+  $('statusText').textContent = ok ? 'Connected' : 'No internet';
+}
+
+function recenter(){
+  if(bikeMarker) map.setView(bikeMarker.getLatLng(), 16);
+}
+
+function renderLive(d){
+  if(!d || d.lat==null || d.lng==null){ return; }
+  const ll = [Number(d.lat), Number(d.lng)];
+  if(!bikeMarker){
+    bikeMarker = L.circleMarker(ll, {radius:10, color:'#0f1b2d', weight:3, fillColor:'#f2a900', fillOpacity:1}).addTo(map);
+  } else { bikeMarker.setLatLng(ll); }
+  if(!hasLocation){ map.setView(ll, 16); hasLocation = true; }
+  $('speed').textContent = d.speed!=null ? Math.round(Number(d.speed)) : '--';
+  $('liveTime').textContent = d.time || 'just now';
+  $('coords').textContent = ll[0].toFixed(5) + ', ' + ll[1].toFixed(5);
+}
+
+function severity(g){
+  g = Number(g);
+  if(g >= 8) return ['Severe impact','high'];
+  if(g >= 4) return ['Medium impact','mid'];
+  return ['Light impact','low'];
+}
+
+function renderAcc(a){
+  const box = $('accContent');
+  if(!a || !a.happened){
+    box.innerHTML = '<div class="card none"><b>No accident recorded</b><br>The bike is fine. Alerts will appear here.</div>';
+    $('alert').classList.remove('show');
+    if(accMarker){ map.removeLayer(accMarker); accMarker = null; }
+    lastAccKey = null; return;
+  }
+  const g = a.gForce!=null ? Number(a.gForce) : null;
+  const sev = g!=null ? severity(g) : null;
+  const gm = (a.lat!=null && a.lng!=null) ? 'https://www.google.com/maps?q=' + a.lat + ',' + a.lng : null;
+  box.innerHTML =
+    '<div class="card"><h2>Accident time</h2><div class="big" style="font-size:30px">' + (a.time||'unknown') + '</div></div>' +
+    '<div class="row">' +
+      '<div class="card"><h2>Speed before crash</h2><div class="big">' + (a.speedBefore!=null?Math.round(a.speedBefore):'--') + '<small>km/h</small></div></div>' +
+      '<div class="card"><h2>Impact force</h2><div class="big">' + (g!=null?g.toFixed(1):'--') + '<small>g</small></div>' +
+        (sev ? '<span class="sev ' + sev[1] + '">' + sev[0] + '</span>' : '') + '</div>' +
+    '</div>' +
+    '<div class="card"><h2>Accident location</h2><div>' + (a.lat!=null ? Number(a.lat).toFixed(5)+', '+Number(a.lng).toFixed(5) : 'unknown') + '</div>' +
+      (gm ? '<a class="btn" href="' + gm + '" target="_blank" rel="noopener">Open in Google Maps</a>' : '') +
+      '<a class="btn" href="#" onclick="showTab(\'live\');focusAcc();return false;">Show on map</a></div>' +
+    '<div class="card"><button class="btn" style="width:100%;border:0" onclick="clearAcc()">Mark as safe (clear alert)</button></div>';
+
+  $('alertText').textContent = 'Accident detected' + (sev ? ' · ' + sev[0] : '');
+  $('alert').classList.add('show');
+
+  if(a.lat!=null && a.lng!=null){
+    const ll = [Number(a.lat), Number(a.lng)];
+    if(!accMarker){ accMarker = L.circleMarker(ll, {radius:12, color:'#fff', weight:3, fillColor:'#d62828', fillOpacity:1}).addTo(map); }
+    else accMarker.setLatLng(ll);
+  }
+
+  const key = (a.time||'') + '|' + a.lat + '|' + a.lng;
+  if(!firstLoad && key !== lastAccKey){ beep(); if(navigator.vibrate) navigator.vibrate([300,150,300,150,300]); }
+  lastAccKey = key;
+}
+
+function focusAcc(){ if(accMarker) map.setView(accMarker.getLatLng(), 17); }
+
+function beep(){
+  if(!audioCtx) return;
+  for(let i=0;i<3;i++){
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.type='square'; o.frequency.value=880; o.connect(g); g.connect(audioCtx.destination);
+    const t = audioCtx.currentTime + i*0.35;
+    g.gain.setValueAtTime(0.15, t); g.gain.setValueAtTime(0, t+0.2);
+    o.start(t); o.stop(t+0.22);
+  }
+}
+
+async function poll(){
+  try{
+    const [live, acc] = await Promise.all([
+      fetch(DB + '/' + BUCKET + '/live.json').then(r=>r.json()),
+      fetch(DB + '/' + BUCKET + '/accident.json').then(r=>r.json())
+    ]);
+    setStatus(true);
+    renderLive(live);
+    renderAcc(acc);
+    firstLoad = false;
+  }catch(e){ setStatus(false); }
+}
+
+function put(path, data){
+  return fetch(DB + '/' + BUCKET + '/' + path + '.json', {method:'PUT', body: JSON.stringify(data)}).then(poll);
+}
+function clearAcc(){ put('accident', {happened:false}); }
+function testLive(){ put('live', {lat:25.3960 + Math.random()*0.003, lng:68.3578 + Math.random()*0.003, speed:Math.round(30+Math.random()*40), time:new Date().toLocaleString()}); }
+function testAcc(){ put('accident', {happened:true, time:new Date().toLocaleString(), lat:25.3972, lng:68.3591, speedBefore:62, gForce:7.4}); }
+
+showTab('live');
+poll();
+setInterval(poll, POLL_MS);
+</script>
+
+<details style="padding:0 16px 8px;background:#fff">
+  <summary>Test tools (for demo without the ESP32)</summary>
+  <div class="test">
+    <button onclick="testLive()">Send test live location</button>
+    <button onclick="testAcc()">Send test accident</button>
+    <button onclick="clearAcc()">Clear accident</button>
+  </div>
+</details>
+</body>
+</html>
