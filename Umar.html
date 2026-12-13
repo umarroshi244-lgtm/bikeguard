@@ -1,0 +1,458 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Bike Guard</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a1120">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+  :root{
+    --bg:#0a1120; --panel:#111a2e; --panel2:#16213a; --line:#22314f;
+    --text:#eaf0fa; --muted:#8fa1bd; --amber:#f2a900; --red:#ff4757; --green:#2ed573;
+    --num:"Barlow Condensed","Arial Narrow",Arial,sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%}
+  body{background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+       display:flex;flex-direction:column;height:100dvh;padding-top:env(safe-area-inset-top)}
+  button{font:inherit;color:inherit;cursor:pointer}
+
+  /* top bar */
+  .top{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--line)}
+  .brand{display:flex;align-items:center;gap:10px}
+  .brand svg{width:30px;height:30px}
+  .brand h1{font-family:var(--num);font-size:26px;font-weight:700;letter-spacing:.6px;line-height:1}
+  .brand small{display:block;font-size:11px;color:var(--muted);letter-spacing:.4px;margin-top:2px}
+  .pill{display:inline-flex;align-items:center;gap:7px;padding:6px 11px;border-radius:999px;font-size:12.5px;font-weight:600;
+        background:var(--panel2);border:1px solid var(--line);color:var(--muted)}
+  .pill i{width:8px;height:8px;border-radius:50%;background:#6b7a93}
+  .pill.ok{color:var(--green)} .pill.ok i{background:var(--green);box-shadow:0 0 0 0 rgba(46,213,115,.6);animation:ping 1.8s infinite}
+  .pill.bad{color:var(--red)} .pill.bad i{background:var(--red)}
+  .pill.warn{color:var(--amber)} .pill.warn i{background:var(--amber)}
+  @keyframes ping{70%{box-shadow:0 0 0 8px rgba(46,213,115,0)}100%{box-shadow:0 0 0 0 rgba(46,213,115,0)}}
+
+  /* accident banner */
+  #alert{display:none;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;background:linear-gradient(90deg,#b4232f,#e5384a)}
+  #alert.show{display:flex}
+  #alert b{display:block;font-size:15px} #alert span{font-size:12.5px;opacity:.9}
+  #alert button{background:#fff;color:#b4232f;border:0;border-radius:10px;padding:9px 13px;font-weight:700;white-space:nowrap}
+
+  main{flex:1;min-height:0;position:relative}
+  .tab{position:absolute;inset:0;overflow-y:auto;padding:14px 14px 20px;display:none}
+  .tab.active{display:block}
+  .stack{display:grid;gap:12px;max-width:560px;margin:0 auto}
+
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:16px}
+  .lab{font-size:12px;color:var(--muted);letter-spacing:.5px;text-transform:uppercase;font-weight:600;margin-bottom:6px}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .val{font-family:var(--num);font-size:42px;font-weight:700;line-height:1}
+  .val small{font-size:17px;color:var(--muted);margin-left:4px;font-weight:600}
+
+  /* map */
+  .mapcard{position:relative;border-radius:18px;overflow:hidden;border:1px solid var(--line);height:clamp(250px,40vh,380px);isolation:isolate}
+  #map{height:100%;width:100%;background:#1a2540}
+  .fab{position:absolute;right:12px;bottom:12px;z-index:500;background:var(--amber);color:#1a1300;border:0;border-radius:12px;padding:10px 14px;font-weight:700;box-shadow:0 4px 14px rgba(0,0,0,.35)}
+  .maptag{position:absolute;left:12px;top:12px;z-index:500;background:rgba(10,17,32,.85);backdrop-filter:blur(6px);border:1px solid var(--line);border-radius:10px;padding:6px 10px;font-size:12px;font-weight:600}
+  .bike-pin{width:26px;height:26px;position:relative}
+  .bike-pin::before{content:"";position:absolute;inset:0;border-radius:50%;background:rgba(242,169,0,.35);animation:pulse 2s infinite}
+  .bike-pin::after{content:"";position:absolute;inset:6px;border-radius:50%;background:var(--amber);border:3px solid #0a1120}
+  .acc-pin::before{background:rgba(255,71,87,.4)} .acc-pin::after{background:var(--red);border-color:#fff}
+  @keyframes pulse{0%{transform:scale(.6);opacity:1}100%{transform:scale(1.6);opacity:0}}
+
+  /* speedometer */
+  .speedcard{text-align:center;padding-bottom:14px}
+  .speedcard.stale .needle, .speedcard.stale .digital{opacity:.45}
+  .gauge{width:100%;max-width:340px;display:block;margin:2px auto 0}
+  .gauge text{fill:var(--muted);font-size:8px;font-weight:600;text-anchor:middle;dominant-baseline:middle}
+  .needle{transform-origin:100px 100px;transition:transform .9s cubic-bezier(.2,.8,.2,1)}
+  .needle line{stroke:var(--text);stroke-width:2.6;stroke-linecap:round}
+  .needle circle{fill:var(--amber);stroke:var(--bg);stroke-width:2}
+  .digital{margin-top:-2px}
+  .digital span{font-family:var(--num);font-size:68px;font-weight:700;line-height:1}
+  .digital small{font-size:20px;color:var(--muted);margin-left:5px;font-weight:600}
+  .ms{color:var(--muted);font-size:13px;margin-top:2px}
+  .chips{display:flex;justify-content:center;gap:8px;margin-top:10px;flex-wrap:wrap}
+
+  .row{display:flex;align-items:center;justify-content:space-between;gap:10px}
+  .time{font-family:var(--num);font-size:34px;font-weight:700;line-height:1}
+  .dim{color:var(--muted);font-size:13px}
+  .coord{font-size:15px;font-weight:600;word-break:break-word}
+
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:11px 14px;border-radius:12px;border:1px solid var(--line);
+       background:var(--panel2);font-weight:600;font-size:14px;text-decoration:none;color:var(--text)}
+  .btn.primary{background:var(--amber);border-color:var(--amber);color:#1a1300}
+  .btn.danger{background:var(--red);border-color:var(--red);color:#fff}
+  .btn.wide{width:100%}
+  .btnrow{display:flex;gap:10px;margin-top:12px;flex-wrap:wrap}
+  .btnrow .btn{flex:1;min-width:140px}
+
+  /* accident tab */
+  .hero{display:flex;align-items:center;gap:14px;padding:18px;border-radius:18px;border:1px solid var(--line);background:var(--panel)}
+  .hero.ok{background:linear-gradient(135deg,#0f2a22,#111a2e);border-color:#1d4a39}
+  .hero.danger{background:linear-gradient(135deg,#4a1219,#2a1020);border-color:#7a2230}
+  .hicon{width:52px;height:52px;border-radius:16px;display:grid;place-items:center;flex:none}
+  .hero.ok .hicon{background:rgba(46,213,115,.15);color:var(--green)}
+  .hero.danger .hicon{background:rgba(255,71,87,.18);color:var(--red)}
+  .hicon svg{width:28px;height:28px}
+  .htitle{font-size:19px;font-weight:700} .hsub{font-size:13.5px;color:var(--muted);margin-top:3px}
+  .sev{display:inline-block;padding:5px 12px;border-radius:999px;font-weight:700;font-size:13px}
+  .sev.low{background:rgba(46,213,115,.16);color:var(--green)}
+  .sev.mid{background:rgba(242,169,0,.18);color:var(--amber)}
+  .sev.high{background:rgba(255,71,87,.18);color:var(--red)}
+  .gbar{height:10px;border-radius:99px;background:linear-gradient(90deg,var(--green),var(--amber),var(--red));position:relative;margin-top:14px}
+  .gbar i{position:absolute;top:-5px;width:4px;height:20px;border-radius:3px;background:#fff;box-shadow:0 0 0 3px rgba(10,17,32,.8);transform:translateX(-50%)}
+  .gscale{display:flex;justify-content:space-between;font-size:11.5px;color:var(--muted);margin-top:8px}
+
+  details{margin-top:2px} summary{color:var(--muted);font-size:13px;padding:10px 4px;cursor:pointer}
+  .demo{display:grid;gap:8px}
+
+  nav{display:grid;grid-template-columns:1fr 1fr;background:var(--panel);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+  nav button{background:none;border:0;padding:10px 6px 9px;color:var(--muted);font-size:12.5px;font-weight:600;display:flex;flex-direction:column;align-items:center;gap:4px;position:relative}
+  nav button svg{width:24px;height:24px}
+  nav button.active{color:var(--amber)}
+  nav .badge{position:absolute;top:7px;left:calc(50% + 8px);width:10px;height:10px;border-radius:50%;background:var(--red);border:2px solid var(--panel);display:none}
+  nav .badge.show{display:block}
+
+  .leaflet-container{font-family:inherit}
+  @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="brand">
+    <svg viewBox="0 0 64 64" aria-hidden="true"><path d="M32 4 55 12v22c0 12-9 20-23 26C18 54 9 46 9 34V12z" fill="#f2a900"/><circle cx="32" cy="26" r="9" fill="#0a1120"/><path d="M24 31l8 16 8-16z" fill="#0a1120"/><circle cx="32" cy="26" r="4" fill="#f2a900"/></svg>
+    <div><h1>Bike Guard</h1><small>Accident detection &amp; live tracking</small></div>
+  </div>
+  <div class="pill" id="conn"><i></i><span id="connText">Connecting…</span></div>
+</header>
+
+<div id="alert">
+  <div><b>Accident detected</b><span id="alertText"></span></div>
+  <button onclick="showTab('acc')">View details</button>
+</div>
+
+<main>
+  <!-- LIVE TAB -->
+  <section id="tab-live" class="tab active">
+    <div class="stack">
+      <div class="mapcard">
+        <div id="map"></div>
+        <div class="maptag" id="mapTag">Waiting for bike…</div>
+        <button class="fab" onclick="recenter()">Find bike</button>
+      </div>
+
+      <div class="card speedcard" id="speedCard">
+        <div class="lab">Speed</div>
+        <svg class="gauge" viewBox="0 0 200 112" aria-label="Speedometer">
+          <g id="zones"></g><g id="ticks"></g>
+          <g class="needle" id="needle"><line x1="100" y1="100" x2="100" y2="48"/><circle cx="100" cy="100" r="6"/></g>
+        </svg>
+        <div class="digital"><span id="speedNum">--</span><small>km/h</small></div>
+        <div class="ms"><span id="speedMs">--</span> m/s</div>
+        <div class="chips">
+          <span class="pill" id="moveChip"><i></i><span id="moveText">No data</span></span>
+        </div>
+      </div>
+
+      <div class="grid2">
+        <div class="card">
+          <div class="lab">Last update</div>
+          <div class="time" id="liveTime">--:--:--</div>
+          <div class="dim" id="liveDate">waiting for bike…</div>
+          <div class="dim" id="liveAgo" style="margin-top:6px"></div>
+        </div>
+        <div class="card">
+          <div class="lab">Bike status</div>
+          <div class="pill" id="statChip" style="margin-top:2px"><i></i><span id="statText">Waiting</span></div>
+          <div class="dim" style="margin-top:10px">Data refreshes every 10 s</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="lab">Current location</div>
+        <div class="coord" id="coords">No location yet</div>
+        <div class="btnrow"><a class="btn" id="liveMapsBtn" href="#" target="_blank" rel="noopener" style="display:none">Open in Google Maps</a></div>
+      </div>
+
+      <details>
+        <summary>Demo tools (test without the ESP32)</summary>
+        <div class="demo">
+          <button class="btn" onclick="testLive()">Send test live location</button>
+          <button class="btn" onclick="testAcc()">Send test accident</button>
+          <button class="btn" onclick="clearAcc()">Clear accident</button>
+        </div>
+      </details>
+    </div>
+  </section>
+
+  <!-- ACCIDENT TAB -->
+  <section id="tab-acc" class="tab">
+    <div class="stack" id="accContent"></div>
+  </section>
+</main>
+
+<nav>
+  <button id="navLive" class="active" onclick="showTab('live')">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="9" r="2.5"/></svg>
+    Live
+  </button>
+  <button id="navAcc" onclick="showTab('acc')">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M12 8v5M12 16.5v.01"/></svg>
+    Accident
+    <span class="badge" id="badge"></span>
+  </button>
+</nav>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+// ====== SETTINGS ======
+const DB = "https://bike-acciedent-alert-system-default-rtdb.firebaseio.com";
+const BUCKET = "bike";        // ESP32 writes to /bike/live and /bike/accident
+const POLL_MS = 4000;         // how often the app checks Firebase
+const MAX_SPEED = 120;        // top of the speedometer (km/h)
+const FRESH_MS = 35000;       // data older than this = bike offline
+// Impact scale (g). Tuned for the MPU6050 on its default +-2g range,
+// which reads at most about 3.5 g. If you switch the sensor to +-16g, use 4 / 8 / 10.
+const G_MEDIUM = 2.6, G_SEVERE = 3.2, G_SCALE = 4.0;
+// ======================
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const num = (v, d=0) => { const n = Number(v); return isFinite(n) ? n.toFixed(d) : '--'; };
+
+let map, bikeMarker, accMarker, audioCtx = null;
+let liveData = null, lastLiveKey = null, lastChangeAt = 0, firstSeenAt = 0, seenChange = false;
+let accData = null, firstLoad = true, lastAccKey = null, hasCentered = false, online = false;
+
+/* ---------- speedometer ---------- */
+function pol(r, s){ const th = Math.PI * (1 - s / MAX_SPEED); return [100 + r * Math.cos(th), 100 - r * Math.sin(th)]; }
+function arc(r, s0, s1){ const a = pol(r, s0), b = pol(r, s1); return `M${a[0].toFixed(2)} ${a[1].toFixed(2)} A${r} ${r} 0 0 1 ${b[0].toFixed(2)} ${b[1].toFixed(2)}`; }
+function buildGauge(){
+  const z = [[0,60,'#2ed573'],[60,90,'#f2a900'],[90,MAX_SPEED,'#ff4757']];
+  $('zones').innerHTML = z.map(([a,b,c]) => `<path d="${arc(80,a,b)}" fill="none" stroke="${c}" stroke-width="8" opacity=".9"/>`).join('');
+  let t = '';
+  for(let s = 0; s <= MAX_SPEED; s += 10){
+    const major = s % 20 === 0, p0 = pol(73, s), p1 = pol(major ? 65 : 69, s);
+    t += `<line x1="${p0[0].toFixed(2)}" y1="${p0[1].toFixed(2)}" x2="${p1[0].toFixed(2)}" y2="${p1[1].toFixed(2)}" stroke="#8fa1bd" stroke-width="${major?1.6:1}"/>`;
+    if(major){ const l = pol(56, s); t += `<text x="${l[0].toFixed(2)}" y="${l[1].toFixed(2)}">${s}</text>`; }
+  }
+  $('ticks').innerHTML = t;
+  setNeedle(0);
+}
+function setNeedle(kmh){
+  const f = Math.max(0, Math.min(1, kmh / MAX_SPEED));
+  $('needle').style.transform = `rotate(${-90 + f * 180}deg)`;
+}
+
+/* ---------- map ---------- */
+function pinIcon(extra){ return L.divIcon({className:'', html:`<div class="bike-pin ${extra||''}"></div>`, iconSize:[26,26], iconAnchor:[13,13]}); }
+function initMap(){
+  map = L.map('map', {zoomControl:true}).setView([25.396, 68.357], 13);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19, attribution:'© OpenStreetMap'}).addTo(map);
+}
+function recenter(){ if(bikeMarker) map.setView(bikeMarker.getLatLng(), 17); }
+function showAccOnMap(){ showTab('live'); setTimeout(()=>{ if(accMarker) map.setView(accMarker.getLatLng(), 17); }, 120); }
+
+/* ---------- tabs ---------- */
+function showTab(t){
+  $('tab-live').classList.toggle('active', t==='live');
+  $('tab-acc').classList.toggle('active', t==='acc');
+  $('navLive').classList.toggle('active', t==='live');
+  $('navAcc').classList.toggle('active', t==='acc');
+  if(t==='live') setTimeout(()=>map.invalidateSize(), 60);
+  initAudio();
+}
+function initAudio(){ if(!audioCtx){ try{ audioCtx = new (window.AudioContext||window.webkitAudioContext)(); }catch(e){} } }
+document.addEventListener('click', initAudio, {once:true});
+
+/* ---------- helpers ---------- */
+function splitTime(s){
+  const m = /^(\d{2}\/\d{2}\/\d{4}) (\d{2}:\d{2}:\d{2})$/.exec(s || '');
+  return m ? {date:m[1], time:m[2]} : {date:'', time:s || '--:--:--'};
+}
+function ago(ms){
+  const s = Math.max(0, Math.round(ms / 1000));
+  if(s < 60) return s + ' s ago';
+  const m = Math.floor(s / 60);
+  return m < 60 ? m + ' min ago' : Math.floor(m / 60) + ' h ago';
+}
+function setPill(id, cls, text, textId){
+  $(id).className = 'pill ' + cls;
+  $(textId).textContent = text;
+}
+function severity(g){
+  g = Number(g);
+  if(g >= G_SEVERE) return ['Severe impact','high'];
+  if(g >= G_MEDIUM) return ['Medium impact','mid'];
+  return ['Light impact','low'];
+}
+
+/* ---------- live ---------- */
+function renderLive(d){
+  if(!d || d.lat == null || d.lng == null) return;
+  const key = [d.lat, d.lng, d.speed, d.time].join('|');
+  if(lastLiveKey === null){ lastLiveKey = key; firstSeenAt = Date.now(); }
+  else if(key !== lastLiveKey){ lastLiveKey = key; lastChangeAt = Date.now(); seenChange = true; }
+  liveData = d;
+
+  const ll = [Number(d.lat), Number(d.lng)];
+  if(!bikeMarker) bikeMarker = L.marker(ll, {icon: pinIcon(), keyboard:false}).addTo(map);
+  else bikeMarker.setLatLng(ll);
+  if(!hasCentered){ map.setView(ll, 16); hasCentered = true; }
+
+  const sp = Number(d.speed) || 0;
+  $('speedNum').textContent = Math.round(sp);
+  $('speedMs').textContent = (sp / 3.6).toFixed(1);
+  setNeedle(sp);
+  const t = splitTime(d.time);
+  $('liveTime').textContent = t.time;
+  $('liveDate').textContent = t.date || 'from GPS clock';
+  $('coords').textContent = ll[0].toFixed(5) + ', ' + ll[1].toFixed(5);
+  const b = $('liveMapsBtn');
+  b.href = 'https://www.google.com/maps?q=' + ll[0] + ',' + ll[1];
+  b.style.display = 'inline-flex';
+  tick();
+}
+
+// runs every second: keeps "x s ago" and the bike online/offline state up to date
+function tick(){
+  if(!liveData){
+    setPill('statChip','', 'Waiting', 'statText'); setPill('moveChip','', 'No data', 'moveText');
+    return;
+  }
+  const now = Date.now();
+  let state;
+  if(seenChange && now - lastChangeAt < FRESH_MS) state = 'live';
+  else if(!seenChange && now - firstSeenAt < FRESH_MS) state = 'check';
+  else state = 'offline';
+
+  $('speedCard').classList.toggle('stale', state === 'offline');
+  const sp = Number(liveData.speed) || 0;
+  if(state === 'live'){
+    setPill('statChip','ok','Online','statText');
+    setPill('moveChip', sp >= 3 ? 'ok' : 'warn', sp >= 3 ? 'Moving' : 'Stopped', 'moveText');
+    $('liveAgo').textContent = 'Updated ' + ago(now - lastChangeAt);
+    $('mapTag').textContent = 'Live · ' + Math.round(sp) + ' km/h';
+  } else if(state === 'check'){
+    setPill('statChip','warn','Checking…','statText');
+    setPill('moveChip','', 'Checking…', 'moveText');
+    $('liveAgo').textContent = 'Checking for new data…';
+    $('mapTag').textContent = 'Last known position';
+  } else {
+    setPill('statChip','bad','Offline','statText');
+    setPill('moveChip','', 'Offline', 'moveText');
+    $('liveAgo').textContent = 'No new data. Showing last known position.';
+    $('mapTag').textContent = 'Offline · last known position';
+  }
+}
+
+/* ---------- accident ---------- */
+const ICON_OK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M8.5 12l2.5 2.5L16 9.5"/></svg>';
+const ICON_BAD = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l9 16H3z"/><path d="M12 10v4M12 17v.01"/></svg>';
+
+function renderAcc(a){
+  const box = $('accContent');
+  if(!a || !a.happened){
+    accData = null;
+    box.innerHTML = '<div class="hero ok"><div class="hicon">' + ICON_OK + '</div><div><div class="htitle">All clear</div>' +
+      '<div class="hsub">No accident recorded. You will be alerted here the moment one happens.</div></div></div>';
+    $('alert').classList.remove('show'); $('badge').classList.remove('show');
+    if(accMarker){ map.removeLayer(accMarker); accMarker = null; }
+    lastAccKey = null; return;
+  }
+  accData = a;
+  const g = a.gForce != null ? Number(a.gForce) : null;
+  const sev = g != null ? severity(g) : null;
+  const t = splitTime(a.time);
+  const hasLoc = a.lat != null && a.lng != null;
+  const la = hasLoc ? Number(a.lat) : 0, lo = hasLoc ? Number(a.lng) : 0;
+  const pct = g != null ? Math.max(2, Math.min(98, g / G_SCALE * 100)) : 0;
+
+  box.innerHTML =
+    '<div class="hero danger"><div class="hicon">' + ICON_BAD + '</div><div><div class="htitle">Accident detected</div>' +
+      '<div class="hsub">' + esc(t.time) + (t.date ? ' · ' + esc(t.date) : '') + '</div></div></div>' +
+    '<div class="grid2">' +
+      '<div class="card"><div class="lab">Speed before crash</div><div class="val">' + esc(num(a.speedBefore)) + '<small>km/h</small></div></div>' +
+      '<div class="card"><div class="lab">Impact force</div><div class="val">' + esc(num(g,1)) + '<small>g</small></div></div>' +
+    '</div>' +
+    (sev ? '<div class="card"><div class="lab">Severity</div><span class="sev ' + sev[1] + '">' + esc(sev[0]) + '</span>' +
+      '<div class="gbar"><i style="left:' + pct + '%"></i></div>' +
+      '<div class="gscale"><span>Light</span><span>Medium</span><span>Severe</span></div></div>' : '') +
+    '<div class="card"><div class="lab">Accident location</div>' +
+      '<div class="coord">' + (hasLoc ? esc(la.toFixed(5) + ', ' + lo.toFixed(5)) : 'GPS location was not available') + '</div>' +
+      (hasLoc ? '<div class="btnrow"><a class="btn primary" target="_blank" rel="noopener" href="https://www.google.com/maps?q=' + la + ',' + lo + '">Open in Google Maps</a>' +
+        '<button class="btn" onclick="showAccOnMap()">Show on map</button></div>' : '') + '</div>' +
+    '<button class="btn wide" onclick="clearAcc()">Mark as safe (clear alert)</button>';
+
+  $('alertText').textContent = (sev ? sev[0] + ' · ' : '') + t.time;
+  $('alert').classList.add('show'); $('badge').classList.add('show');
+
+  if(hasLoc){
+    const ll = [la, lo];
+    if(!accMarker) accMarker = L.marker(ll, {icon: pinIcon('acc-pin'), keyboard:false, zIndexOffset:1000}).addTo(map);
+    else accMarker.setLatLng(ll);
+  }
+  const key = (a.time||'') + '|' + a.lat + '|' + a.lng;
+  if(!firstLoad && key !== lastAccKey){ beep(); if(navigator.vibrate) navigator.vibrate([300,150,300,150,300]); }
+  lastAccKey = key;
+}
+
+function beep(){
+  if(!audioCtx) return;
+  for(let i = 0; i < 3; i++){
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.type = 'square'; o.frequency.value = 880; o.connect(g); g.connect(audioCtx.destination);
+    const t = audioCtx.currentTime + i * 0.35;
+    g.gain.setValueAtTime(0.15, t); g.gain.setValueAtTime(0, t + 0.2);
+    o.start(t); o.stop(t + 0.22);
+  }
+}
+
+/* ---------- Firebase ---------- */
+async function poll(){
+  try{
+    const [live, acc] = await Promise.all([
+      fetch(DB + '/' + BUCKET + '/live.json').then(r => r.json()),
+      fetch(DB + '/' + BUCKET + '/accident.json').then(r => r.json())
+    ]);
+    online = true; setPill('conn','ok','Connected','connText');
+    renderLive(live); renderAcc(acc);
+    firstLoad = false;
+  }catch(e){
+    online = false; setPill('conn','bad','No internet','connText');
+  }
+}
+function put(path, data){
+  return fetch(DB + '/' + BUCKET + '/' + path + '.json', {method:'PUT', body: JSON.stringify(data)}).then(poll);
+}
+function clearAcc(){ put('accident', {happened:false}); }
+function stamp(){
+  const d = new Date(), p = n => String(n).padStart(2,'0');
+  return p(d.getDate()) + '/' + p(d.getMonth()+1) + '/' + d.getFullYear() + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+}
+function testLive(){ put('live', {lat:25.3960 + Math.random()*0.003, lng:68.3578 + Math.random()*0.003, speed:Math.round(25+Math.random()*60), time:stamp()}); }
+function testAcc(){ put('accident', {happened:true, time:stamp(), lat:25.3972, lng:68.3591, speedBefore:62, gForce:3.1}); }
+
+/* ---------- start ---------- */
+initMap();
+buildGauge();
+renderAcc(null);
+showTab('live');
+poll();
+setInterval(poll, POLL_MS);
+setInterval(tick, 1000);
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(()=>{}));
+}
+</script>
+</body>
+</html>
